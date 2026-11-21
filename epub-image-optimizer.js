@@ -1,5 +1,4 @@
-const MAX_FILE_BYTES=250*1024*1024;
-const MAX_UNCOMPRESSED_BYTES=600*1024*1024;
+import {assertEpubFileSize,assertEpubExpandedSize} from './epub-limits.js';
 const MAX_IMAGE_PIXELS=40_000_000;
 const MIME_TYPE='application/epub+zip';
 const getByLocal=(parent,name)=>Array.from(parent?.getElementsByTagName('*')||[]).filter(node=>node.localName===name);
@@ -167,11 +166,11 @@ function validatePackage(zip){
 
 export async function inspectFixedLayoutEpub(file){
   if(!file||!file.name||!file.name.toLowerCase().endsWith('.epub'))throw new Error('請選擇 .epub 檔案');
-  if(file.size>MAX_FILE_BYTES)throw new Error('EPUB 超過目前 250 MB 的安全處理上限');
+  assertEpubFileSize(file.size);
   const zip=await JSZip.loadAsync(file,{checkCRC32:false});
   const fileEntries=Object.values(zip.files).filter(entry=>!entry.dir);
   const decompressed=fileEntries.reduce((sum,entry)=>sum+(entry._data?.uncompressedSize||0),0);
-  if(decompressed>MAX_UNCOMPRESSED_BYTES)throw new Error('EPUB 解壓後超過 600 MB 的安全處理上限');
+  assertEpubExpandedSize(decompressed);
   const names=fileEntries.map(entry=>entry.name);
   if(names[0]!=='mimetype')throw new Error('EPUB 封裝中的 mimetype 項目順序不正確，為避免損壞文件已停止處理');
   const signature=names.some(name=>/^META-INF\/signatures\.xml$/i.test(name)||/^META-INF\/signatures\//i.test(name));

@@ -1,5 +1,6 @@
 /* Safe, browser-local EPUB container / spine parser. Never inject book HTML into the app. */
 import {PdfWriter, addEmbeddedFont, PdfLayout, finishPdf, PAGE_SIZES} from './pdf-engine.js';
+import {assertEpubFileSize,assertEpubExpandedSize} from './epub-limits.js';
 
 const XML = 'application/xml';
 const stripHash = str => (str||'').split('#')[0].split('?')[0];
@@ -242,10 +243,10 @@ const countBookmarks=nodes=>(nodes||[]).reduce((total,node)=>total+1+countBookma
 
 export async function inspectEpub(file) {
   if(!file || !/\.epub$/i.test(file.name))throw new Error('請選擇副檔名為 .epub 的檔案');
-  if(file.size>250*1024*1024)throw new Error('這本 EPUB 超過目前 250 MB 的安全處理上限');
+  assertEpubFileSize(file.size);
   const zip=await JSZip.loadAsync(file,{checkCRC32:false});
   const decompressedBytes=Object.values(zip.files).reduce((total,item)=>total+(item._data?.uncompressedSize||0),0);
-  if(decompressedBytes>600*1024*1024)throw new Error('EPUB 解壓後資料過大，已停止以保護瀏覽器記憶體');
+  assertEpubExpandedSize(decompressedBytes);
   const container=zip.file('META-INF/container.xml');
   if(!container)throw new Error('找不到 EPUB 的 META-INF/container.xml');
   const containerXML=parseMarkup(await container.async('string'));
