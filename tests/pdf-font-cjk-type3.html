@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>CJK vertical and Type3 font test</title><p id="result">RUNNING</p><script type="module">
+import {PdfWriter,loadPdfFont,addEmbeddedFont} from '../pdf-engine.js';
+import {makeToUnicode} from '../pdf-font-core.js';
+import {analyzeFontUsage} from '../pdf-font-analysis.js';
+import * as pdfjs from '../vendor/pdfjs/pdf.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/pdf.worker.mjs',import.meta.url).href;
+const assert=(v,m)=>{if(!v)throw Error(m);};let worker;const tasks=[];
+try{
+ const font=await loadPdfFont(new URL('../fonts/reading-ming.ttf',import.meta.url)),w=new PdfWriter(),pages=w.reserve();
+ const source=await addEmbeddedFont(w,font),gids=font.metrics.cidMap.slice();
+ for(const [cid,cp]of [[1000,0x6c57],[1001,0x6c59]]){gids[cid*2]=gids[cp*2];gids[cid*2+1]=gids[cp*2+1];}
+ const cjk=await addEmbeddedFont(w,{...font,metrics:{...font.metrics,cidMap:gids}}),desc=Number(w.objects[cjk].match(/DescendantFonts \[(\d+)/)[1]);
+ w.objects[cjk]=w.objects[cjk].replace('/Identity-H','/Identity-V').replace(/ \/ToUnicode \d+ 0 R/,'');w.objects[desc]=w.objects[desc].replace('/Ordering (Identity)','/Ordering (CNS1)');
+ const uc=w.stream(new TextEncoder().encode(makeToUnicode([[1,'中'],[2,'文'],[32,' ']],1))),alpha=w.add('<< /Type /ExtGState /ca 0.5 /CA 0.5 >>');
+ const charproc=(cp,width=1000)=>w.stream(new TextEncoder().encode(`${width} 0 -1000 -2000 2000 2000 d1\n/GS1 gs\nq 1 0 0 -1 0 0 cm BT /Base 1000 Tf 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr 1 0 0 1 0 0 Tm <${cp.toString(16).padStart(4,'0')}> Tj ET Q`));
+ const p1=charproc(0x4e2d),p2=charproc(0x6587),unknown=charproc(0x0041),space=charproc(32,500);
+ const type3=w.add(`<< /Type /Font /Subtype /Type3 /FontBBox [-1000 -2000 2000 2000] /FontMatrix [0.00100708 0 0 -0.00100708 0 0] /FirstChar 1 /LastChar 32 /Widths [${Array.from({length:32},(_,i)=>i===31?500:1000).join(' ')}] /Encoding << /Type /Encoding /Differences [1 /one /two /unknown 32 /space] >> /CharProcs << /one ${p1} 0 R /two ${p2} 0 R /unknown ${unknown} 0 R /space ${space} 0 R >> /Resources << /Font << /Base ${source} 0 R >> /ExtGState << /GS1 ${alpha} 0 R >> >> /ToUnicode ${uc} 0 R >>`);
+ const t3copy=w.add(w.objects[type3]);
+ const contents=[`BT /F 20 Tf 220 280 Td [<03e8> -150 <03e9>] TJ ET`,`BT /F 24 Tf 2 Tc 4 Tw 85 Tz 30 250 Td [<01022001> -120 <02>] TJ ET`,`BT /F 24 Tf 30 250 Td <010203> Tj ET`],ids=[];
+ for(let i=0;i<contents.length;i++){const stream=w.stream(new TextEncoder().encode(contents[i])),f=[cjk,type3,t3copy][i];ids.push(w.add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 300 360] /Resources << /Font << /F ${f} 0 R >> >> /Contents ${stream} 0 R >>`));}
+ w.set(pages,`<< /Type /Pages /Count 3 /Kids [${ids.map(i=>i+' 0 R').join(' ')}] >>`);const blob=w.build(w.add(`<< /Type /Catalog /Pages ${pages} 0 R >>`),w.add('<< /Title (CJK Type3 test) >>'));
+ const refs=[cjk,type3,t3copy].map(id=>id+' 0 R'),maps=await analyzeFontUsage(await blob.arrayBuffer(),'',refs);
+ assert(maps[refs[0]].map(([,u])=>u).join('')==='汗汙','CNS1 vertical recovery');assert(maps[refs[1]].some(([code,u])=>code===1&&u==='中'),'Type3 Unicode proof');
+ worker=new Worker('../pdf-font.worker.js?type3='+Date.now());const receive=type=>new Promise((resolve,reject)=>{worker.onmessage=e=>{if(e.data.type==='error')reject(Error(e.data.message));else if(e.data.type===type)resolve(e.data);};worker.onerror=e=>reject(Error(e.message));});
+ let promise=receive('fonts');worker.postMessage({type:'font-inspect',buffer:await blob.arrayBuffer()});const info=await promise;for(const ref of refs)assert(info.fonts.find(f=>f.ref===ref).supported,'new capability '+ref);
+ const fontData={bytes:font.bytes,gids:font.metrics.cidMap,ascent:Math.round(font.metrics.ascender/font.metrics.upm*1000),descent:Math.round(font.metrics.descender/font.metrics.upm*1000)};
+ const options={cMapUrl:new URL('../vendor/pdfjs/cmaps/',import.meta.url).href,cMapPacked:true,standardFontDataUrl:new URL('../vendor/pdfjs/standard_fonts/',import.meta.url).href};
+ const load=async data=>{const task=pdfjs.getDocument({...options,data:new Uint8Array(data)});tasks.push(task);return task.promise;};const original=await load(await blob.arrayBuffer());
+ for(const scope of ['all','common']){
+  promise=receive('result');worker.postMessage({type:'font-replace',refs,maps,scope,missingPolicy:'preserve-font',font:fontData});const result=await promise;assert(result.replacedCount>=2,'CJK and Type3 processed');
+  const converted=await load(result.buffer);assert(converted.numPages===3,'pages');
+  for(let n=1;n<=3;n++){
+   const a=await original.getPage(n),b=await converted.getPage(n),ta=await a.getTextContent(),tb=await b.getTextContent(),text=t=>t.items.map(i=>i.str).join('');assert(text(ta)===text(tb),scope+' text page '+n);
+   const norm=t=>t.items.filter(i=>i.str).map(i=>[i.str,i.transform[4],i.transform[5],i.width]);if(n>1)assert(JSON.stringify(norm(ta))===JSON.stringify(norm(tb)),scope+' Type3 positions, widths and text spacing page '+n);
+   const canvases=[];for(const page of [a,b]){const c=document.createElement('canvas');c.width=300;c.height=360;await page.render({canvasContext:c.getContext('2d'),viewport:page.getViewport({scale:1})}).promise;canvases.push(c);}
+   const pixels=canvases.map(c=>c.getContext('2d').getImageData(0,0,300,360).data);let delta=0;for(let i=0;i<pixels[0].length;i++)if(pixels[0][i]!==pixels[1][i])delta++;
+   window.lastComparison={scope,page:n,pixelDifferences:delta,before:norm(ta),after:norm(tb)};assert(delta===0,scope+' rendered glyph geometry, opacity and orientation page '+n);
+   if(scope==='common'&&n===2)document.body.append(canvases[1]);
+  }
+ }
+ document.querySelector('#result').textContent='PASS: CJK vertical without ToUnicode / Type3 Unicode / negative FontMatrix / original widths and TJ/Tc/Tw / opacity / unknown glyph preservation / searchable text';
+ window.testFixture=blob;
+}catch(e){document.querySelector('#result').textContent='FAIL: '+e.message;}finally{worker?.terminate();for(const task of tasks)await task.destroy();}
+</script></html>

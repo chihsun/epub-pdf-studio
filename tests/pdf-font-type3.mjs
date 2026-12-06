@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {type3Support,replaceType3Programs} from '../pdf-font-type3.js';
+const font={'/Type':'/Font','/Subtype':'/Type3','/ToUnicode':'10 0 R','/FontMatrix':[.00100708,0,0,-.00100708,0,0],'/Widths':[1000,500],'/FirstChar':1,'/LastChar':2,'/Encoding':{'/Type':'/Encoding','/Differences':[1,'/same',2,'/same']},'/CharProcs':{'/same':'11 0 R'},'/Resources':{'/ExtGState':{'/GS1':'12 0 R'},'/Font':{'/StudioType3Replacement':'13 0 R'}}};
+assert(type3Support(font).supported);assert(!type3Support({...font,'/ToUnicode':null}).supported);assert(!type3Support({...font,'/FontMatrix':[.001,.2,0,.001,0,0]}).supported);
+const objects={},add=obj=>{const ref=(20+Object.keys(objects).length)+' 0 R';objects[ref]=obj;return ref;};
+const result=await replaceType3Programs(font,[[1,'中',1000]],'99 0 R',{resolve:x=>x,add,readStream:()=>'% comment\n1000 0 0 -900 1000 100 d1\n/GS1 gs\nq 0 0 m 1 1 l S Q'});
+assert.deepEqual(result['/FontMatrix'],font['/FontMatrix']);assert.deepEqual(result['/Widths'],font['/Widths']);assert.equal(result['/CharProcs']['/same'],'11 0 R');assert.equal(result['/Resources']['/Font']['/StudioType3Replacementx'],'99 0 R');
+const proc=result['/CharProcs']['/StudioGlyph1'],program=atob(objects[proc].stream.data);assert(program.includes('1 0 0 -1 0 0 cm'));assert(program.includes('/GS1 gs'));assert(program.includes('<4e2d> Tj'));assert(program.includes('0 Tc 0 Tw 100 Tz 0 Ts 0 Tr'));
+assert.deepEqual(result['/Encoding']['/Differences'].slice(-2),[1,'/StudioGlyph1']);assert.equal(font['/Encoding']['/Differences'].length,4);
+await assert.rejects(()=>replaceType3Programs(font,[[1,'中',1000]],'99 0 R',{resolve:x=>x,add,readStream:()=> '1000 0 d0 0 g'}),/d1/);
+await assert.rejects(()=>replaceType3Programs(font,[[2,'文',500]],'99 0 R',{resolve:x=>x,add,readStream:()=> '1000 0 0 -900 1000 100 d1'}),/字寬/);
+console.log('PASS: Type3 matrix and widths preserved / negative Y / original glyph aliases / per-glyph graphics state / d0 and inconsistent widths rejected');

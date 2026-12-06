@@ -35072,7 +35072,8 @@ class PartialEvaluator {
     } = preEvaluatedFont;
     const fontRefIsRef = fontRef instanceof Ref;
     let fontID;
-    if (hash && descriptor instanceof Dict) {
+    // Studio: preserve object identity during font replacement analysis only.
+    if (hash && descriptor instanceof Dict && !this.options.fontExtraProperties) {
       const fontAliases = descriptor.fontAliases ||= Object.create(null);
       if (fontAliases[hash]) {
         const aliasFontRef = fontAliases[hash].aliasRef;
@@ -37618,6 +37619,8 @@ class TranslatedFont {
     this.#sent = true;
     const fontData = this.font.exportData(),
       transfers = fontData.buffer ? [fontData.buffer] : null;
+    // Studio: fontExtraProperties is opt-in; expose the exact source PDF ref.
+    if (fontData.extra) fontData.extra.sourceRef = this.dict.objId;
     handler.send("commonobj", [this.loadedName, "Font", fontData], transfers);
   }
   fallback(handler, evaluatorOptions) {

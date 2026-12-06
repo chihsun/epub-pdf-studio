@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>Vertical PDF font replacement</title><p id="result">RUNNING</p><script type="module">
+import {PdfWriter,loadPdfFont,addEmbeddedFont} from '../pdf-engine.js';
+import {buildVerticalGids} from '../pdf-font-vertical.js';
+import {makeToUnicode} from '../pdf-font-core.js';
+import {analyzeFontUsage} from '../pdf-font-analysis.js';
+import * as pdfjs from '../vendor/pdfjs/pdf.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/pdf.worker.mjs',import.meta.url).href;
+const assert=(v,m)=>{if(!v)throw Error(m);};let worker;const tasks=[];
+try{
+ const font=await loadPdfFont(new URL('../fonts/reading-ming.ttf',import.meta.url)),vertical=buildVerticalGids(font.bytes,font.metrics.cidMap);
+ const text='中文，。「」AB12';assert([...text].every(c=>!vertical.unavailable.has(c.codePointAt(0))),'fixture font supplies vertical punctuation');
+ const sourceGids=vertical.gids.slice();let privateCode=0xe000;while(font.metrics.cmap.has(privateCode))privateCode++;sourceGids[privateCode*2]=sourceGids[0x4e2d*2];sourceGids[privateCode*2+1]=sourceGids[0x4e2d*2+1];
+ const w=new PdfWriter(),pages=w.reserve(),f1=await addEmbeddedFont(w,{...font,metrics:{...font.metrics,cidMap:sourceGids}}),desc=Number(w.objects[f1].match(/DescendantFonts \[(\d+)/)[1]);
+ const entries=[...new Set([...text].map(c=>c.codePointAt(0)))].map(cp=>[cp,String.fromCodePoint(cp)]);entries.push([privateCode,String.fromCodePoint(privateCode)]);
+ const unicode=w.stream(new TextEncoder().encode(makeToUnicode(entries)));
+ w.objects[f1]=w.objects[f1].replace('/Identity-H','/Identity-V').replace(/\/ToUnicode \d+ 0 R/,`/ToUnicode ${unicode} 0 R`);
+ const base=w.objects[desc];w.objects[desc]=base.replace(/ >>$/,' /DW2 [910 -1100] /W2 [ 20013 [-1200 510 900] 25991 25991 -1300 480 920 ] >>');
+ const originalDescriptor=Number(base.match(/\/FontDescriptor (\d+)/)[1]),secondDescriptor=w.add(w.objects[originalDescriptor]);
+ const desc2=w.add(base.replace(`/FontDescriptor ${originalDescriptor} 0 R`,`/FontDescriptor ${secondDescriptor} 0 R`)),f2=w.add(w.objects[f1].replace(`/DescendantFonts [${desc} 0 R]`,`/DescendantFonts [${desc2} 0 R]`));
+ const f3=w.add(w.objects[f2].replace(/ \/ToUnicode \d+ 0 R/,'')),f4=w.add(w.objects[f2]);
+ const hex=s=>[...s].map(c=>c.codePointAt(0).toString(16).padStart(4,'0')).join('');
+ const ids=[];for(let n=0;n<4;n++){
+  const fontId=[f1,f2,f3,f4][n],content=n===3?`BT /F 20 Tf 180 250 Td <${privateCode.toString(16)}> Tj 1 0 0 1 250 250 Tm <${hex('中文，。')}> Tj ET`:`BT /F 20 Tf 1 Tc 85 Tz 230 270 Td [<${hex(text.slice(0,4))}> -125 <${hex(text.slice(4))}>] TJ ET`;
+  const stream=w.stream(new TextEncoder().encode(content));ids.push(w.add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 300 360] /Resources << /Font << /F ${fontId} 0 R >> >> /Contents ${stream} 0 R >>`));
+ }
+ w.set(pages,`<< /Type /Pages /Count 4 /Kids [${ids.map(id=>id+' 0 R').join(' ')}] >>`);
+ const blob=w.build(w.add(`<< /Type /Catalog /Pages ${pages} 0 R >>`),w.add('<< /Title (Vertical test) >>'));
+ const refs=[f1,f2,f4].map(id=>id+' 0 R'),maps=await analyzeFontUsage(await blob.arrayBuffer(),'',refs);
+ worker=new Worker('../pdf-font.worker.js?vertical='+Date.now());
+ const receive=type=>new Promise((resolve,reject)=>{worker.onmessage=e=>{if(e.data.type==='error')reject(Error(e.data.message));else if(e.data.type===type)resolve(e.data);};worker.onerror=e=>reject(Error(e.message));});
+ let promise=receive('fonts');worker.postMessage({type:'font-inspect',buffer:await blob.arrayBuffer()});const info=await promise;
+ assert(info.fonts.find(f=>f.ref===refs[0]).supported,'Identity-V with ToUnicode enabled');assert(!info.fonts.find(f=>f.ref===f3+' 0 R').supported,'Identity-V without ToUnicode remains blocked');
+ const fontData={bytes:font.bytes,gids:font.metrics.cidMap,ascent:Math.round(font.metrics.ascender/font.metrics.upm*1000),descent:Math.round(font.metrics.descender/font.metrics.upm*1000)};
+ const options={cMapUrl:new URL('../vendor/pdfjs/cmaps/',import.meta.url).href,cMapPacked:true,standardFontDataUrl:new URL('../vendor/pdfjs/standard_fonts/',import.meta.url).href};
+ const load=async buffer=>{const task=pdfjs.getDocument({...options,data:new Uint8Array(buffer)});tasks.push(task);return task.promise;};
+ const original=await load(await blob.arrayBuffer());
+ for(const scope of ['all','common']){
+  promise=receive('result');worker.postMessage({type:'font-replace',refs:scope==='all'?refs.slice(0,2):refs,maps,scope,font:fontData});const result=await promise;
+  const replaced=await load(result.buffer);assert(replaced.numPages===4,'page count');
+  for(const n of [1,2,4]){
+   const a=await original.getPage(n),b=await replaced.getPage(n),ta=await a.getTextContent(),tb=await b.getTextContent();
+   const normalize=t=>t.items.filter(i=>i.str).map(i=>({text:i.str,x:i.transform[4],y:i.transform[5],height:i.height,width:i.width}));
+   window.verticalComparison={scope,page:n,before:normalize(ta),after:normalize(tb)};
+   const aItems=normalize(ta),bItems=normalize(tb);
+   assert(aItems.map(i=>i.text).join('')===bItems.map(i=>i.text).join(''),scope+' vertical text page '+n);
+   if(scope==='all')assert(JSON.stringify(aItems)===JSON.stringify(bItems),'whole-font vertical positions and advances page '+n);
+   assert(tb.items.filter(i=>i.str).every(i=>tb.styles[i.fontName].vertical),'vertical text direction');
+   const canvases=[];for(const page of [a,b]){const canvas=document.createElement('canvas');canvas.width=300;canvas.height=360;await page.render({canvasContext:canvas.getContext('2d'),viewport:page.getViewport({scale:1})}).promise;canvases.push(canvas);}
+   const pixels=canvases.map(c=>c.getContext('2d').getImageData(0,0,300,360).data);assert(pixels[0].every((v,i)=>v===pixels[1][i]),scope+' vertical punctuation and private glyph pixels page '+n);
+   if(scope==='common'&&n===1)document.body.append(canvases[1]);
+  }
+ }
+ // A missing vertical bracket alternate must preserve that character in common mode.
+ const noBracket=font.metrics.cidMap.slice(),cp=0x300c;noBracket[cp*2]=noBracket[cp*2+1]=0;
+ promise=receive('result');worker.postMessage({type:'font-replace',refs:[refs[0]],maps,scope:'common',font:{...fontData,gids:noBracket}});const kept=await promise;
+ assert(kept.preservedCharacters.some(r=>r.characters.includes('「')),'missing vertical glyph preserved per character');
+ document.querySelector('#result').textContent='PASS: Identity-V / ToUnicode guard / DW2 and both W2 forms / default vertical metrics / vert punctuation pixels / TJ and Tc / common scope / private and missing glyph preservation';
+ window.verticalFixture=blob;
+}catch(e){document.querySelector('#result').textContent='FAIL: '+e.message;}finally{worker?.terminate();for(const task of tasks)await task.destroy();}
+</script></html>

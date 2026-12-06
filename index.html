@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="optimizer.css" />
+  <link rel="stylesheet" href="pdf-font.css" />
   <script src="theme.js"></script>
   <title>EPUB PDF Studio — EPUB 轉 PDF 與 PDF 最佳化</title>
 </head>
@@ -22,7 +23,7 @@
         <span>EPUB <b>PDF</b><small>STUDIO</small></span>
       </a>
       <div class="side-label">工作區</div>
-      <nav aria-label="工作區"><a class="nav-current" href="#epub-workspace" data-workspace-link="epub"><span class="nav-glyph">▣</span> EPUB 轉 PDF</a><a href="#pdf-optimizer" data-workspace-link="pdf"><span class="nav-glyph">⇩</span> PDF 最佳化</a><a href="#pdf-security" data-workspace-link="security"><span class="nav-glyph">▧</span> PDF 加密&amp;浮水印</a><a href="#epub-image-optimizer" data-workspace-link="epub-opt"><span class="nav-glyph">▧</span> EPUB 圖片最佳化</a><a href="#instructions" data-workspace-link="help"><span class="nav-glyph">☰</span> 使用說明</a></nav>
+      <nav aria-label="工作區"><a class="nav-current" href="#epub-workspace" data-workspace-link="epub"><span class="nav-glyph">▣</span> EPUB 轉 PDF</a><a href="#pdf-optimizer" data-workspace-link="pdf"><span class="nav-glyph">⇩</span> PDF 最佳化</a><a href="#pdf-security" data-workspace-link="security"><span class="nav-glyph">▧</span> PDF 加密&amp;浮水印</a><a href="#epub-image-optimizer" data-workspace-link="epub-opt"><span class="nav-glyph">▧</span> EPUB 圖片最佳化</a><a href="#pdf-font-replace" data-workspace-link="font"><span class="nav-glyph">Aa</span> PDF 字型替換</a><a href="#instructions" data-workspace-link="help"><span class="nav-glyph">☰</span> 使用說明</a></nav>
       <div class="sidebar-spacer"></div>
       <div class="side-card"><span class="side-card-icon">◈</span><strong>檔案只留在你的電腦</strong><p>不需要帳號、雲端上傳或後端伺服器。轉換在本機瀏覽器執行。</p></div>
       <div class="side-bottom"><span class="status-pip"></span><span id="offline-label">本機處理 · 偵測離線狀態中</span></div>
@@ -184,11 +185,37 @@
 <div class="secure-raster-controls"><div><label for="secure-raster-dpi">轉圖 DPI <span>72–600</span></label><input id="secure-raster-dpi" type="number" min="72" max="600" step="1" value="300" required disabled></div><div><label for="secure-raster-quality">JPEG 品質 <span>40–100</span></label><input id="secure-raster-quality" type="number" min="40" max="100" step="1" value="85" required disabled></div></div>
 <label class="secure-inline-choice secure-jpeg-toggle"><input id="secure-raster-lossy" type="checkbox" disabled>轉圖後以 JPEG 有損壓縮</label><p class="secure-choice-help">未勾選 JPEG 時，無損儲存轉出的像素；轉圖仍會改變原始內容，檔案可能變大。</p></fieldset></section><label>套用浮水印的頁面<select id="secure-page-mode" aria-describedby="secure-page-note"><option value="all">全部頁面</option><option value="random">隨機選取頁面</option><option value="specified">指定頁面</option><option value="interval">每段隨機頁數選一頁</option></select></label><p id="secure-page-note">首頁固定不加浮水印；隨機選頁從第 2 頁開始。</p><label>指定頁碼（以逗號分隔，超過文件頁數的項目會略過）<input id="secure-page-list" placeholder="2,3,5"></label><label>隨機選取頁數（最多為文件頁數）<input id="secure-random-count" type="number" min="1" step="1" value="1"></label><label>每段頁數範圍（例如 5-10；每段各選一頁，末段不足仍選一頁）<input id="secure-interval" value="5-10" inputmode="text"></label><label class="secure-inline-choice"><input id="secure-random-text" type="checkbox">使用隨機 8 位數字</label><button id="secure-regenerate-text" class="outline-button" type="button" hidden>重新產生編號</button><label>自訂文字／編號（留空使用 JSON 逐頁編號）<input id="secure-text" type="text" maxlength="200" aria-describedby="secure-text-info"></label><p id="secure-text-info">可輸入共用文字，或匯入 JSON 自動帶入編號。</p><fieldset class="secure-font-options"><legend>浮水印字型</legend><label class="secure-font-choice"><input type="radio" name="secure-font-mode" value="name" checked><strong id="secure-font-name-label">本機字型名稱</strong></label><div class="secure-font-fields"><input aria-label="本機字型名稱" id="secure-font" value="Verdana" maxlength="100" aria-describedby="secure-font-name-note"><p id="secure-font-name-note">手動輸入或由 JSON 帶入；找不到此字型時使用系統預設字型。</p></div><label class="secure-font-choice"><input type="radio" name="secure-font-mode" value="file"><strong>上傳本機字型檔</strong></label><div id="secure-font-file-fields"><label for="secure-font-file">選取字型檔</label><input id="secure-font-file" type="file" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" disabled><label for="secure-font-face">集合內的字體</label><select id="secure-font-face" disabled></select><p id="secure-font-note">支援 TrueType 輪廓 TTF/OTF、WOFF、WOFF2 與 TTC/OTC；CFF/CFF2 不支援。</p></div></fieldset><label>字級占頁面短邊比例<input id="secure-size" type="number" min="0.01" max="0.3" step="0.01" value="0.1"></label><label>透明度<input id="secure-alpha" type="number" min="0" max="1" step="0.05" value="0.5"></label><label>顏色<input id="secure-color" type="color" value="#424242"></label><label>位置<select id="secure-position"><option value="random">五個位置隨機擇一</option><option value="0">右下</option><option value="1">左下</option><option value="2">右上</option><option value="3">左上</option><option value="4">中央</option></select></label><p>JSON 未記錄原始隨機位置，會重新選位。一般模式將文字繪成透明圖片；可編輯模式嵌入所選字型並保留文字與設定。原 PDF 文字仍可搜尋；字型名稱模式僅供一般模式使用，找不到字型時由瀏覽器替代。</p><label>逐頁編號與來源尺寸（可修改；頁碼以 PDF 頁序為準）<textarea id="secure-pages" rows="7" placeholder='[{"page":1,"text":"001234","applied":true}]'></textarea></label>
 </section></div><section class="panel metadata-panel" id="secure-metadata" aria-labelledby="secure-metadata-heading"><h2 id="secure-metadata-heading">PDF 文件屬性 <small>METADATA</small></h2><p id="secure-metadata-help">預設保留原檔。啟用修改後，空白欄位會清除該屬性；同時移除文件層級 XMP，避免顯示舊值。其他 Info 欄位保留。</p><label><input type="checkbox" data-metadata-enable /> 修改輸出中繼資料</label><div class="metadata-actions"><button type="button" class="reset-button" data-metadata-read>讀取原檔屬性</button><button type="button" class="reset-button" data-metadata-restore>還原已讀取屬性</button><button type="button" class="reset-button" data-metadata-clear>清空六個屬性</button></div><p role="status" aria-live="polite">預設保留原檔屬性；可先讀取原檔再編輯。</p><fieldset disabled aria-describedby="secure-metadata-help"><legend class="metadata-legend">編輯輸出文件屬性</legend><div class="metadata-grid"><label for="secure-meta-title">標題 Title<input id="secure-meta-title" data-metadata-key="title" type="text" /></label><label for="secure-meta-author">作者 Author<input id="secure-meta-author" data-metadata-key="author" type="text" /></label><label for="secure-meta-subject">主旨 Subject<input id="secure-meta-subject" data-metadata-key="subject" type="text" /></label><label for="secure-meta-keywords">關鍵詞 Keywords<input id="secure-meta-keywords" data-metadata-key="keywords" type="text" /></label><label for="secure-meta-creator">應用程式 Creator<input id="secure-meta-creator" data-metadata-key="creator" type="text" /></label><label for="secure-meta-producer">PDF 製作程式 Producer<input id="secure-meta-producer" data-metadata-key="producer" type="text" /></label></div></fieldset></section><section class="panel export-panel"><div class="panel-heading"><span class="step-number">03</span><div><h2>產生與下載</h2><p>輸出為新檔案</p></div></div><button id="secure-run" class="primary-button" type="button">產生 PDF</button><button id="secure-cancel" type="button" hidden>取消</button><p id="secure-status" role="status" aria-live="polite"></p><a id="secure-download" class="download-button" hidden>下載 PDF</a></section></section>
-<footer class="footer"><span>EPUB PDF Studio · v1.7.13 · 2026-11-21 (Asia/Taipei)</span><span>靜態部署 · GitHub Pages · 無後端</span></footer>
+<section id="pdf-font-replace" class="workspace-view" aria-label="PDF 字型替換工作區" hidden>
+ <div class="section-title"><h1>PDF 字型替換 <small>試用版</small></h1><p>上傳 TTF 字型，替換原生 PDF 文字字型。所有檔案在本機處理。</p></div>
+ <p class="font-replace-note">支援橫排 Identity-H、有 ToUnicode 或標準 Adobe CJK 字元集資訊的直排 Identity-V、Type1／TrueType，以及有對應表的單色 Type3 字型；缺少文字對應表時，可依 Adobe CNS1／GB1／Japan1／Korea1 字元集還原。同份 PDF 若有完全相同的內嵌字型資料及字元碼到字形的對應，可借用其他字型物件的 ToUnicode；來源衝突時不補回，未確認的字元保留原樣或停止。保留原文字位置、字級、字距指令與圖片；新字型寬度不同可能擠字，不會自動重排。缺少可靠對應的直排、掃描圖片、無文字對應的輪廓及部分特殊編碼不支援。Type3 保留原字寬與矩陣，僅替換有明確對應的 d1 單色字形。直排保留原垂直字距與位置；新字型需提供可靠的直排標點字形，否則依模式保留原樣或停止。替換套用於整份文件中所選字型的所有使用位置；原有粗斜體可能改變。缺字可選擇保留該字型或停止輸出。</p>
+ <div class="two-col">
+ <section class="panel input-panel font-replace-fields"><h2>01 選擇 PDF</h2>
+ <label for="font-pdf">PDF 檔案（最多 300 MB）<input id="font-pdf" type="file" accept=".pdf,application/pdf"></label>
+ <label for="font-password">原 PDF 開啟密碼<input id="font-password" type="password" autocomplete="off"></label>
+ <button id="font-inspect" type="button" class="outline-button">分析原有字型</button>
+ <label for="font-source">選擇要替換的字型（可多選）<select id="font-source" multiple size="6" aria-describedby="font-selection-help"></select></label>
+ <p id="font-selection-help">預設選取全部支援字型。Windows 可按住 Ctrl 多選；未選字型保留原樣。灰色項目暫不支援。</p></section>
+ <section class="panel options-panel font-replace-fields"><h2>02 上傳新字型</h2>
+ <label for="font-file">TTF 字型檔（最多 40 MB）<input id="font-file" type="file" accept=".ttf,font/ttf"></label>
+ <p>只檢查文件實際使用的字元；首次產生時會逐頁分析文字編碼。無法確認的字元會停止替換。保留原始文字寬度設定以維持位置，實際字形仍需預覽確認。匯出不覆寫原始檔。</p>
+ <label for="font-character-scope">替換字元範圍<select id="font-character-scope" aria-describedby="font-character-help"><option value="all">所有可支援字元（以字型物件替換）</option><option value="common">只替換常用字元，特殊字元保留原字型</option></select></label>
+ <p id="font-character-help">常用字元包含 0–9、A–Z／a–z、基本漢字與擴充 A、一般中英文標點及全形符號。ﬃ 等連字、emoji、私用區及其他特殊字元保留原字型；新字型缺字也逐字保留，不會刪字。此模式暫不支援 inline image 內容流。</p>
+ <label for="font-missing-policy">所有字元模式遇到缺字時<select id="font-missing-policy" aria-describedby="font-missing-help"><option value="preserve-font" selected>保留有缺字的原字型，其餘繼續替換</option><option value="stop">停止輸出，顯示缺字原因</option></select></label>
+ <p id="font-missing-help">保留模式會保留整個受影響的字型物件及其文字，不會刪除缺字，也不是只保留單一字元。完成後會列出保留清單；其他字型繼續替換。</p>
+ <button id="font-run" type="button" class="primary-button">產生字型替換 PDF</button>
+ <button id="font-cancel" type="button" class="outline-button" hidden>取消</button>
+ <progress id="font-progress" aria-label="逐頁字型分析進度" hidden></progress><p id="font-status" class="font-replace-status" role="status" aria-live="polite">請選擇 PDF，按「分析原有字型」。</p>
+ <details id="font-preserved" hidden><summary>保留原樣的字型與原因</summary><ul id="font-preserved-list" class="font-preserved-list" tabindex="0" aria-label="保留原字型清單"></ul></details>
+ <a id="font-download" class="download-button" hidden>下載替換後的 PDF</a></section></div>
+ <section class="panel"><h2>03 單頁比較</h2><div class="font-replace-actions"><label for="font-page">預覽頁碼</label><input id="font-page" type="number" min="1" value="1" step="1"><button id="font-preview-button" type="button" class="outline-button">預覽原檔／替換結果</button></div>
+ <div id="font-preview" class="font-preview-grid" hidden><figure><figcaption>原始 PDF</figcaption><canvas id="font-before" aria-label="原始 PDF 頁面"></canvas></figure><figure><figcaption>替換後 PDF</figcaption><canvas id="font-after" aria-label="替換後 PDF 頁面"></canvas></figure></div></section>
+<footer class="footer"><span>EPUB PDF Studio · v1.7.21 · 2026-11-25 (Asia/Taipei)</span><span>靜態部署 · GitHub Pages · 無後端</span></footer>
       </div>
     </main>
   </div>
   <script defer src="vendor/jszip.min.js"></script>
+
+</section>
   <script type="module" src="app.js"></script>
 </body>
 </html>

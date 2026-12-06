@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>PDF font encodings test</title><p id="result">RUNNING</p><script type="module">
+import {PdfWriter,loadPdfFont,addEmbeddedFont} from '../pdf-engine.js';
+import {analyzeFontUsage} from '../pdf-font-analysis.js';
+import * as pdfjs from '../vendor/pdfjs/pdf.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/pdf.worker.mjs',import.meta.url).href;
+const assert=(v,m)=>{if(!v)throw Error(m);};let worker;
+try{
+ const font=await loadPdfFont(new URL('../fonts/reading-ming.ttf',import.meta.url));
+ const w=new PdfWriter(),pages=w.reserve(),cjk=await addEmbeddedFont(w,font);
+ const desc=Number(w.objects[cjk].match(/DescendantFonts \[(\d+)/)[1]);
+ w.objects[cjk]=w.objects[cjk].replace(/ \/ToUnicode \d+ 0 R/,'');
+ w.objects[desc]=w.objects[desc].replace('/Ordering (Identity)','/Ordering (CNS1)');
+ const f1=w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+ const f2=w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65 /B 66 /A] >> >>');
+ const bytes=new TextEncoder().encode('BT /F1 18 Tf 20 250 Td 4 Tw (ABC A B\\310) Tj 0 -30 Td [(A) -120 ( B)] TJ /F2 18 Tf 0 -30 Td (AB) Tj /FC 18 Tf 0 -40 Td <03E803E9> Tj ET');
+ const stream=w.stream(bytes),page=w.add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /FC ${cjk} 0 R >> >> /Contents ${stream} 0 R >>`);
+ w.set(pages,`<< /Type /Pages /Count 1 /Kids [${page} 0 R] >>`);
+ const blob=w.build(w.add(`<< /Type /Catalog /Pages ${pages} 0 R >>`),w.add('<< /Title (Encoding test) >>'));
+ const refs=[f1,f2,cjk].map(id=>id+' 0 R');
+ const maps=await analyzeFontUsage(await blob.arrayBuffer(),'',refs);
+ assert(maps[refs[0]].some(([c,u])=>c===65&&u==='A'),'Type1 standard encoding');
+ assert(maps[refs[1]].some(([c,u])=>c===65&&u==='B'),'Type1 Differences exact font ref');
+ assert(maps[refs[2]].length===2&&maps[refs[2]].every(([,u])=>u.codePointAt(0)>127),'Adobe CNS1 recovery');
+ worker=new Worker('../pdf-font.worker.js?enc='+Date.now());
+ const receive=type=>new Promise((resolve,reject)=>{worker.onmessage=e=>{if(e.data.type==='error')reject(Error(e.data.message));else if(e.data.type===type)resolve(e.data);};worker.onerror=e=>reject(Error(e.message));});
+ let promise=receive('fonts');worker.postMessage({type:'font-inspect',buffer:await blob.arrayBuffer()});const info=await promise;assert(info.fonts.filter(f=>f.supported).length===3,'new encodings enabled');
+ const completeGids=font.metrics.cidMap.slice();completeGids[200*2]=font.metrics.cidMap[69*2];completeGids[200*2+1]=font.metrics.cidMap[69*2+1];
+ promise=receive('result');worker.postMessage({type:'font-replace',refs,maps,font:{bytes:font.bytes,gids:completeGids,ascent:900,descent:-200}});const output=(await promise).buffer;
+ const options={cMapUrl:new URL('../vendor/pdfjs/cmaps/',import.meta.url).href,cMapPacked:true,standardFontDataUrl:new URL('../vendor/pdfjs/standard_fonts/',import.meta.url).href};
+ const a=pdfjs.getDocument({...options,data:new Uint8Array(await blob.arrayBuffer())}),b=pdfjs.getDocument({...options,data:new Uint8Array(output)});
+ const pa=await(await a.promise).getPage(1),pb=await(await b.promise).getPage(1),before=await pa.getTextContent(),after=await pb.getTextContent();
+ const simplify=t=>t.items.filter(i=>i.str).map(i=>({text:i.str,transform:i.transform,width:Math.round(i.width*1000)/1000}));
+ window.comparison={before:simplify(before),after:simplify(after),maps};
+ assert(JSON.stringify(simplify(before))===JSON.stringify(simplify(after)),'text / word spacing / TJ positioning retained');
+ const canvas=document.createElement('canvas');canvas.width=300;canvas.height=300;await pb.render({canvasContext:canvas.getContext('2d'),viewport:pb.getViewport({scale:1})}).promise;document.body.append(canvas);
+ const missingGids=completeGids.slice();missingGids[66*2]=0;missingGids[66*2+1]=0;
+ const request={type:'font-replace',refs,maps,font:{bytes:font.bytes,gids:missingGids,ascent:900,descent:-200}};
+ let strictFailed=false;promise=receive('result');worker.postMessage(request);try{await promise;}catch(e){strictFailed=e.message.includes('缺少');}assert(strictFailed,'strict missing glyph stops output');
+ promise=receive('result');worker.postMessage({...request,missingPolicy:'preserve-font'});const preserved=await promise;
+ assert(preserved.replacedCount===1&&preserved.preservedFonts.length===2,'mixed fonts continue with missing fonts preserved');
+ assert(preserved.preservedFonts.some(f=>f.ref===refs[1]),'exact preserved ref reported');
+ const c=pdfjs.getDocument({...options,data:new Uint8Array(preserved.buffer)}),pc=await(await c.promise).getPage(1),preservedText=await pc.getTextContent();
+ assert(JSON.stringify(simplify(before))===JSON.stringify(simplify(preservedText)),'preserved text and positioning');
+ const originalCanvas=document.createElement('canvas'),preservedCanvas=document.createElement('canvas');for(const el of [originalCanvas,preservedCanvas]){el.width=300;el.height=300;}
+ await pa.render({canvasContext:originalCanvas.getContext('2d'),viewport:pa.getViewport({scale:1})}).promise;
+ await pc.render({canvasContext:preservedCanvas.getContext('2d'),viewport:pc.getViewport({scale:1})}).promise;
+ const region=el=>el.getContext('2d').getImageData(0,0,300,120).data;
+ const originalPixels=region(originalCanvas),preservedPixels=region(preservedCanvas);
+ assert(originalPixels.every((v,i)=>v===preservedPixels[i]),'original glyph pixels retained for missing fonts');
+ promise=receive('result');worker.postMessage({...request,refs:[refs[0]],missingPolicy:'preserve-font'});let allPreserved=false;try{await promise;}catch(e){allPreserved=e.message.includes('沒有字型可替換');}assert(allPreserved,'all-preserved does not claim replacement');
+ promise=receive('result');worker.postMessage({...request,scope:'common'});const common=await promise;
+ assert(common.replacedCount===3&&common.preservedCodeCount>=3,'common scope preserves symbols and missing glyphs per character');
+ assert(common.preservedCharacters.some(item=>item.ref===refs[0]&&item.characters.includes('È')),'preserved character list identifies exact font and symbol');
+ const d=pdfjs.getDocument({...options,data:new Uint8Array(common.buffer)}),pd=await(await d.promise).getPage(1),commonText=await pd.getTextContent();
+ const flatten=t=>t.items.filter(i=>i.str).map(i=>i.str).join('');assert(flatten(before)===flatten(commonText),'common scope text retained');
+ // A text run can split when its font changes; compare individual character origins via PDF.js glyph widths separately in the actual-file check.
+ const commonCanvas=document.createElement('canvas');commonCanvas.width=300;commonCanvas.height=300;await pd.render({canvasContext:commonCanvas.getContext('2d'),viewport:pd.getViewport({scale:1})}).promise;
+ const first=before.items.find(i=>i.str.startsWith('ABC')),specialWidth=maps[refs[0]].find(([code])=>code===200)[2]*18/1000;
+ const x=Math.ceil(first.transform[4]+first.width-specialWidth),crop=el=>el.getContext('2d').getImageData(x,25,Math.floor(specialWidth)-1,35).data;
+ const oldSpecial=crop(originalCanvas),newSpecial=crop(commonCanvas);assert(oldSpecial.every((v,i)=>v===newSpecial[i]),'special character retains original font pixels inside mixed run');
+ await a.destroy();await b.destroy();await c.destroy();await d.destroy();document.querySelector('#result').textContent='PASS: Type1 / CNS1 / spacing / strict and preserve modes / common-only text / original special glyph pixels';
+}catch(e){document.querySelector('#result').textContent='FAIL: '+e.message;}finally{worker?.terminate();}
+</script></html>

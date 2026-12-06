@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {isCommonCharacter,tokenizeContent,rewriteTextOperators,rewriteCommonFontContent} from '../pdf-font-content.js';
+for(const text of ['0','A','z','中','，','!','—'])assert.equal(isCommonCharacter(text),true,text);
+for(const text of ['ﬃ','ffi','😀','\ue000','𝛼'])assert.equal(isCommonCharacter(text),false,text);
+assert.deepEqual(tokenizeContent(String.raw`(A(B)C\)\101\
+D)`)[0].bytes,[65,40,66,41,67,41,65,68]);
+const spec={ref:'1 0 R',codeBytes:1,codes:new Set([65]),targetRef:'99 0 R'},binding={spec,targetName:'/New',originalName:'/Original'},bindings=new Map([['/F',binding]]);
+const result=rewriteTextOperators('BT /F 12 Tf [(AB) -120 <4142>] TJ (BA) \' 2 3 (AB) " ET',bindings);
+assert(/\/New 12 Tf\s+<41> Tj/.test(result));
+assert(/\/Original 12 Tf\s+<42> Tj/.test(result));
+assert(result.includes('[-120] TJ'));
+assert(result.includes('2 Tw 3 Tc T*'));
+assert.equal((result.match(/<41> Tj/g)||[]).length,4);
+const consecutive=rewriteTextOperators('/F 12 Tf (A) Tj (A) Tj ET',bindings);
+assert.equal((consecutive.match(/\/New 12 Tf/g)||[]).length,1,'do not create font boundaries between adjacent common text');
+assert.equal(rewriteTextOperators('/F 12 Tf /GS gs (A) Tj',bindings,new Map([['/GS',null]])),'/F 12 Tf /GS gs (A) Tj');
+assert.throws(()=>rewriteTextOperators('/F 12 Tf BI /W 1 ID data EI',bindings),/inline image/);
+const objects={'obj:1 0 R':{value:{'/Type':'/Font'}},'obj:2 0 R':{value:{'/Type':'/Page','/Resources':{'/Font':{'/F':'1 0 R'},'/XObject':{'/X':'4 0 R'}},'/Contents':['3 0 R','5 0 R']}},'obj:3 0 R':{stream:{dict:{}}},'obj:5 0 R':{stream:{dict:{}}},'obj:4 0 R':{stream:{dict:{'/Subtype':'/Form','/BBox':[0,0,100,100]}}}};
+let next=100;const changed={},added={};const used=await rewriteCommonFontContent({qpdf:[{},objects],pages:[{object:'2 0 R'}]},new Map([['1 0 R',spec]]),{changed,add:obj=>{const ref=`${next++} 0 R`;added[ref]=obj;return ref;},readStream:ref=>({'3 0 R':'BT /F 12 Tf','5 0 R':'(AB) Tj ET /X Do','4 0 R':'BT /F 10 Tf (BA) Tj ET'}[ref])});
+assert(used.has('1 0 R'));
+assert(!changed['obj:1 0 R']);
+const page=changed['obj:2 0 R'].value;
+assert.equal(page['/Resources']['/Font']['/F'],'1 0 R');
+assert(Object.values(page['/Resources']['/Font']).includes('99 0 R'));
+assert(atob(added[page['/Contents']].stream.data).includes('/New')===false);
+assert(atob(added[page['/Contents']].stream.data).includes('StudioNew'));
+assert(added[page['/Resources']['/XObject']['/X']].stream.dict['/Resources']);
+console.log('PASS: common Unicode scope / escaped strings / TJ / quote spacing / gs / split contents / Form resources / original fonts retained');

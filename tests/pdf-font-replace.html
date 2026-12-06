@@ -1,0 +1,43 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>PDF font replacement test</title><p id="result">RUNNING</p><script type="module">
+import {PdfWriter,loadPdfFont,addEmbeddedFont} from '../pdf-engine.js';
+import {parseUnicodeMap,replacementGids} from '../pdf-font-core.js';
+import * as pdfjs from '../vendor/pdfjs/pdf.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/pdf.worker.mjs',import.meta.url).href;
+const assert=(v,m)=>{if(!v)throw Error(m);};
+const passed=[];let worker;
+try{
+ const map=parseUnicodeMap('2 beginbfchar <0001> <4E2D> <0002> <6587> endbfchar 1 beginbfrange <0003> <0005> [<0041><0042><0043>] endbfrange');
+ assert(map.get(1)===0x4e2d&&map.get(5)===67,'CMap parse');
+ let rejected=false;try{replacementGids(map,new Uint8Array(131072));}catch(e){rejected=e.message.includes('缺少');}assert(rejected,'missing glyph rejected');
+ for(const bad of ['1 beginbfchar <01> <0041> endbfchar','1 beginbfchar <0001> <D840DC00> endbfchar','1 beginbfrange <0001> <0002> [<0041>] endbfrange']){let failed=false;try{parseUnicodeMap(bad);}catch{failed=true;}assert(failed,'unsupported map rejected');}
+ passed.push('CMap ranges / missing glyph / unsupported encoding');
+ const font=await loadPdfFont(new URL('../fonts/reading-ming.ttf',import.meta.url));
+ const w=new PdfWriter(),pages=w.reserve(),fontId=await addEmbeddedFont(w,font);
+ const sparse=w.stream(new TextEncoder().encode('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Test def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange 5 beginbfchar <4E2D> <4E2D> <6587> <6587> <0041> <0041> <0042> <0042> <0043> <0043> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end'));
+ w.objects[fontId]=w.objects[fontId].replace(/\/ToUnicode \d+ 0 R/,`/ToUnicode ${sparse} 0 R`);
+ const content=w.stream(new TextEncoder().encode('BT /F0 24 Tf 30 220 Td <4e2d6587004100420043> Tj ET'));
+ const page=w.add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F0 ${fontId} 0 R >> >> /Contents ${content} 0 R >>`);
+ w.set(pages,`<< /Type /Pages /Count 1 /Kids [${page} 0 R] >>`);
+ const blob=w.build(w.add(`<< /Type /Catalog /Pages ${pages} 0 R >>`),w.add('<< /Title (Font test) >>'));
+ window.fixture=blob;
+ worker=new Worker('../pdf-font.worker.js?test='+Date.now());
+ const message=type=>new Promise((resolve,reject)=>{worker.onmessage=e=>{if(e.data.type==='error')reject(Error(e.data.message));else if(e.data.type===type)resolve(e.data);};worker.onerror=e=>reject(Error(e.message));});
+ const inspection=message('fonts');worker.postMessage({type:'font-inspect',buffer:await blob.arrayBuffer()});const info=await inspection;
+ assert(info.fonts.some(f=>f.supported),'supported font detected');passed.push('qpdf inspection');
+ const changedGids=font.metrics.cidMap.slice();changedGids[65*2]=font.metrics.cidMap[66*2];changedGids[65*2+1]=font.metrics.cidMap[66*2+1];
+ const done=message('result');worker.postMessage({type:'font-replace',refs:info.fonts.filter(f=>f.supported).map(f=>f.ref),font:{bytes:font.bytes,gids:changedGids,ascent:900,descent:-200}});const output=(await done).buffer;
+ const originalTask=pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())}),replacedTask=pdfjs.getDocument({data:new Uint8Array(output.slice(0))});
+ const original=await originalTask.promise,replaced=await replacedTask.promise;
+ const before=await(await original.getPage(1)).getTextContent(),after=await(await replaced.getPage(1)).getTextContent();
+ assert(before.items.map(i=>i.str).join('')==='中文ABC','original text');assert(after.items.map(i=>i.str).join('')==='中文ABC','searchable Chinese retained');
+ assert(JSON.stringify(before.items.map(i=>i.transform))===JSON.stringify(after.items.map(i=>i.transform)),'text positions retained');
+ assert(await replaced.getMetadata().then(m=>m.info.Title)==='Font test','metadata retained');
+ const canvas=document.createElement('canvas'),p=await replaced.getPage(1),viewport=p.getViewport({scale:1});canvas.width=300;canvas.height=300;await p.render({canvasContext:canvas.getContext('2d'),viewport}).promise;document.body.append(canvas);
+ const beforeCanvas=document.createElement('canvas');beforeCanvas.width=300;beforeCanvas.height=300;const beforePage=await original.getPage(1);await beforePage.render({canvasContext:beforeCanvas.getContext('2d'),viewport:beforePage.getViewport({scale:1})}).promise;
+ assert(beforeCanvas.toDataURL()!==canvas.toDataURL(),'replacement glyph mapping actually rendered');
+ passed.push('export / changed glyph rendering / searchable Chinese / positions / metadata');
+ await originalTask.destroy();await replacedTask.destroy();
+ window.testOutput=output;document.querySelector('#result').textContent='PASS: '+passed.join('; ');
+}catch(e){document.querySelector('#result').textContent='FAIL: '+e.message;}finally{worker?.terminate();}
+</script></html>
+

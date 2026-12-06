@@ -15,7 +15,7 @@ self.addEventListener('message',event=>{
 function initQpdf(){
   if(!qpdfPromise){
     try{
-      importScripts(new URL('./vendor/qpdf/qpdf.js',self.location.href).href);
+      importScripts(new URL('./vendor/qpdf/qpdf.js?runtime=1.7.20',self.location.href).href);
       const factory=self.Module;
       if(typeof factory!=='function')throw new Error('qpdf WASM 模組初始化器未載入');
       qpdfPromise=factory({
